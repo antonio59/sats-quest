@@ -9,6 +9,10 @@ All notable changes to this project are documented here.
 
 ## Release notes
 
+## [1.0.1] - 2026-12-05
+
+Passcodes are stored as a per-player salted PBKDF2-SHA256 hash (100,000 iterations, version `pbkdf2-sha256:100000`) and checked in constant time. An account that still has an unsalted SHA-256 or a plaintext PIN is rewritten to that format the next time the player logs in successfully. Five wrong tries lock the account for 60 seconds, and each further lockout doubles, up to one hour.
+
 ## [1.0.0] - 2026-11-23
 
 Initial release of SATs Quest — a gamified UK KS2 (Year 6) SATs revision app built to make daily practice feel like a game.
