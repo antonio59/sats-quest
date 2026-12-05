@@ -1,6 +1,7 @@
 // SAT Quest — Convex Client
 // Persistence layer with a localStorage fallback. PINs are hashed with
-// SHA-256 before they leave the device; the server only ever stores hashes.
+// SHA-256 before they leave the device. The server stores a per-player salt
+// and a PBKDF2-SHA256 stretch of that digest, not the digest itself.
 window.SATClient = (function() {
   const CONVEX_URL = 'https://combative-viper-883.eu-west-1.convex.cloud';
 
