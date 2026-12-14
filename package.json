@@ -14,7 +14,7 @@
     "url": "git+https://github.com/antonio59/sats-quest.git"
   },
   "dependencies": {
-    "convex": "^1.51.1"
+    "convex": "^1.51.2"
   },
   "packageManager": "pnpm@11.1.1",
   "devDependencies": {
