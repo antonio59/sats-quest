@@ -26,6 +26,9 @@ jobs:
       - name: Security regression checks
         run: node --experimental-vm-modules scripts/security-audit.test.mjs
 
+      - name: Passcode hashing checks
+        run: node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/pin-hash.test.mjs
+
       - name: Check HTML structure
         run: |
           python3 -c "
