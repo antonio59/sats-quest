@@ -26,6 +26,12 @@ Gamified KS2 SATs revision that feels like a game, not homework.
 
 New signups are held as `pending` until approved — the owner gets an email with approve/deny links.
 
+## Passcodes
+
+The browser hashes the 6-digit passcode (`SHA-256` of `sq:` plus the digits) before login. Convex stores a per-player random salt and a PBKDF2-SHA256 stretch of that digest (100,000 iterations, version marker `pbkdf2-sha256:100000`) and compares it in constant time. Five wrong tries lock the account for 60 seconds; each further lockout doubles, up to one hour.
+
+Accounts created before version 1.0.1 may still have an unsalted SHA-256 or a plaintext PIN. The next successful login rewrites that player's row to the salted format.
+
 ## Setup
 ```bash
 pnpm install
