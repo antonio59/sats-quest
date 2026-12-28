@@ -275,6 +275,7 @@ Gamified SAT prep with 3 worlds (Reading, Writing, Math), 10 levels each.
 
 ### Chores
 
+- **deps-dev**: Bump globals (#26)
 - **deps**: Bump the minor-patch group with 2 updates (#25)
 - **deps**: Bump convex from 1.51.1 to 1.51.2 in the minor-patch group (#24)
 - **deps**: Bump the minor-patch group with 3 updates (#23)
@@ -299,6 +300,7 @@ Gamified SAT prep with 3 worlds (Reading, Writing, Math), 10 levels each.
 
 ### Documentation
 
+- Update changelog [skip ci]
 - Update changelog [skip ci]
 - Update changelog [skip ci]
 - Update changelog [skip ci]
