@@ -2,13 +2,16 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 export default defineSchema({
-  // Players — PINs are stored only as SHA-256 hashes (pinHash), never plaintext.
-  // nameLower/pinHash/pin are optional ONLY to accommodate legacy rows created
-  // before hashing existed; those fields are backfilled on next login.
+  // Players — passcodes are stored as salted PBKDF2-SHA256 (pinKdf + pinSalt +
+  // pinHash). Those three fields, plus nameLower and pin, are optional so
+  // legacy rows still load: pinHash alone is an unsalted SHA-256, and `pin`
+  // is a plaintext PIN. Both are rewritten on the next successful login.
   players: defineTable({
     name: v.string(),
     nameLower: v.optional(v.string()), // normalised name for uniqueness/login lookups
-    pinHash: v.optional(v.string()),   // hex SHA-256 of the 6-digit passcode
+    pinHash: v.optional(v.string()),   // PBKDF2 digest, or legacy unsalted SHA-256
+    pinSalt: v.optional(v.string()),   // per-player salt, hex; absent on legacy rows
+    pinKdf: v.optional(v.string()),    // version marker, "pbkdf2-sha256:100000"
     pin: v.optional(v.string()),       // LEGACY plaintext PIN — removed on upgrade
     avatar: v.string(),
     xp: v.number(),

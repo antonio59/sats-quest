@@ -1,15 +1,15 @@
-// Auth functions — PINs are handled as SHA-256 hashes computed client-side.
-// The server only ever sees/stores the hash; a legacy plaintext `pin` value in
-// the database is transparently upgraded to a hash on next successful login.
+// Auth functions. The browser sends SHA-256("sq:" + passcode). The server
+// stores a per-player salt and PBKDF2-SHA256 of that digest (version marker
+// pinKdf). A successful login against an unsalted SHA-256 or a plaintext PIN
+// rewrites that one row to the salted form. There is no bulk rewrite.
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { randomHex, SESSION_TTL_MS, sha256Hex } from "./security";
+import { hashNewPin, isSha256Hex, lockoutDurationMs, randomHex, SESSION_TTL_MS, sha256Hex, verifyPlayerPin } from "./security";
 
 const AVATARS = ['🦊','🐱','🐶','🦁','🐼','🐨','🦄','🐸','🐙','🦋','🐢','🦖','🐧','🦜','🐝','🦉','🐯','🐲','🐵'];
 
 const NAME_RE = /^[\p{L}][\p{L} .'-]{0,23}$/u;
-const HASH_RE = /^[0-9a-f]{64}$/;
 const TOKEN_RE = /^[0-9a-f]{64}$/i;
 
 function validName(name: string): boolean {
@@ -47,7 +47,7 @@ export const signUp = mutation({
     if (!validName(name)) {
       return { error: "Names can use letters, spaces, hyphens and apostrophes (max 24 characters)." };
     }
-    if (!HASH_RE.test(args.pinHash)) {
+    if (!isSha256Hex(args.pinHash)) {
       return { error: "Invalid passcode format." };
     }
     const nameLower = name.toLowerCase();
@@ -57,10 +57,13 @@ export const signUp = mutation({
     const avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)];
     const today = new Date().toISOString().split('T')[0];
 
+    const credential = await hashNewPin(args.pinHash);
     const playerId = await ctx.db.insert("players", {
       name,
       nameLower,
-      pinHash: args.pinHash,
+      pinHash: credential.pinHash,
+      pinSalt: credential.pinSalt,
+      pinKdf: credential.pinKdf,
       avatar,
       xp: 0,
       level: 1,
@@ -102,7 +105,7 @@ export const issueApprovalToken = internalMutation({
     expiresAt: v.number(),
   },
   handler: async (ctx, args) => {
-    if (!HASH_RE.test(args.tokenHash) || args.expiresAt < Date.now()) {
+    if (!isSha256Hex(args.tokenHash) || args.expiresAt < Date.now()) {
       return { error: "Bad token." };
     }
     const player = await ctx.db.get(args.playerId);
@@ -202,38 +205,26 @@ export const logIn = mutation({
       return { error: `Too many tries — wait ${wait}s and try again!` };
     }
 
-    const storedHash = player.pinHash ?? "";
-    const hashOk = HASH_RE.test(args.pinHash) && storedHash === args.pinHash;
-    // Legacy plaintext row: `pin` holds the raw code and pinHash is absent.
-    const legacyPlain = typeof player.pin === "string" && /^\d{6}$/.test(player.pin);
-    // Transitional row: pinHash itself still holds the raw 6-digit code.
-    const legacyTransitional = !player.pin && /^\d{6}$/.test(storedHash);
-    const legacyRow = legacyPlain || legacyTransitional;
-    const pinProvided = typeof args.pin === "string" && args.pin.length > 0;
-
-    if (!hashOk) {
-      // Don't count the hash-only probe as a failure — the client retries once
-      // with the raw PIN, and only for rows that are actually still legacy.
-      if (legacyRow && !pinProvided) return { legacy: true as const };
-
-      const pinOk = HASH_RE.test(args.pinHash) && (
-        (legacyPlain && args.pin === player.pin) ||
-        (legacyTransitional && args.pin === storedHash)
-      );
-      if (!pinOk) {
-        const fails = (player.failedLogins ?? 0) + 1;
-        const patch: Record<string, number> = { failedLogins: fails };
-        if (fails >= 5) {
-          const lockMs = Math.min(60_000 * Math.pow(2, Math.floor(fails / 5) - 1), 3_600_000);
-          patch.lockedUntil = now + lockMs;
-        }
-        await ctx.db.patch(player._id, patch);
-        return { error: "Wrong passcode!" };
-      }
-      // Verify-and-upgrade: store the hash and drop the plaintext field
-      // (patching a field to undefined removes it).
+    // Salted PBKDF2 for current rows. Unsalted SHA-256 and plaintext PINs
+    // still verify, then this same login rewrites that row. The hash-only
+    // probe is not a failed attempt — the client retries once with the raw
+    // PIN, and only for rows that are actually still legacy.
+    const verdict = await verifyPlayerPin(player, args.pinHash, args.pin);
+    if (verdict.status === "legacy") return { legacy: true as const };
+    if (verdict.status !== "ok") {
+      const fails = (player.failedLogins ?? 0) + 1;
+      const patch: Record<string, number> = { failedLogins: fails };
+      const lockMs = lockoutDurationMs(fails);
+      if (lockMs !== null) patch.lockedUntil = now + lockMs;
+      await ctx.db.patch(player._id, patch);
+      return { error: "Wrong passcode!" };
+    }
+    if (verdict.upgrade) {
+      // Patching `pin` to undefined removes the plaintext field.
       await ctx.db.patch(player._id, {
-        pinHash: args.pinHash,
+        pinHash: verdict.upgrade.pinHash,
+        pinSalt: verdict.upgrade.pinSalt,
+        pinKdf: verdict.upgrade.pinKdf,
         pin: undefined,
         nameLower: player.nameLower ?? name.toLowerCase(),
       });
@@ -280,7 +271,7 @@ export const getPlayer = query({
   handler: async (ctx, args) => {
     const p = await ctx.db.get(args.playerId);
     if (!p) return null;
-    // Never return the credential hash to the client.
+    // Never return credential material (hash, salt, or version) to the client.
     return {
       playerId: p._id,
       name: p.name,
